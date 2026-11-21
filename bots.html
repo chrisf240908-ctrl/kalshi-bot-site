@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Three paper bots · Kalshi 15-Minute Bot</title>
+<meta name="description" content="Market-making, last-30-seconds and order-flow paper bots: status, signals, positions, paper P&L and comparison.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f5f6f4;--surface:#ffffff;--line:#e2e4df;--ink:#16191d;--muted:#5f6670;--accent:#1f5fbf;--accent-ink:#fff;--soft:#eef1ec;--grid:#ecede9;--axis:#b9b8ad;
+ --gain:#0f8a5f;--loss:#c23b3b;--warn:#a86a00;--sans:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1214;--surface:#171b1f;--line:#2a3036;--ink:#e8eaed;--muted:#9aa3ad;--accent:#5b95e8;--accent-ink:#0b0e11;--soft:#1d2227;--grid:#22282d;--axis:#454d55;--gain:#34c08b;--loss:#ef6b6b;--warn:#e0a63a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--sans)}
+main{max-width:1120px;margin:0 auto;padding:20px 16px 40px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+header h1{font-size:22px;margin:0;font-weight:700}
+header nav{display:flex;gap:14px;align-items:center;font-size:14px;color:var(--muted);flex-wrap:wrap}
+h2{font-size:18px;margin:0}
+h3{font-size:14px;margin:14px 0 6px}
+a{color:var(--accent)}
+.lede{margin:0 0 16px;color:var(--muted);font-size:14px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:16px}
+.muted{color:var(--muted)}.small{font-size:13px}.hidden{display:none!important}
+.pos{color:var(--gain)}.neg{color:var(--loss)}.amb{color:var(--warn)}
+.tag{font-size:11px;font-weight:700;padding:1px 6px;border-radius:4px;background:var(--soft);color:var(--muted);vertical-align:middle}
+.badge{display:inline-flex;gap:6px;align-items:center;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;border:1px solid currentColor}
+.badge::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+button,.btnlink{font:600 14px var(--sans);border-radius:6px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-ink);padding:7px 13px;cursor:pointer;text-decoration:none;display:inline-block}
+button.ghost{background:transparent;color:var(--accent)}
+button.danger{background:var(--loss);border-color:var(--loss);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.kpis{display:grid;gap:10px;grid-template-columns:repeat(6,1fr);margin:12px 0 4px}
+.kpi{border:1px solid var(--line);border-radius:8px;padding:9px 11px;min-width:0}
+.kpi .k{font-size:12px;color:var(--muted);font-weight:600}
+.kpi .v{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpi .d{font-size:12px;color:var(--muted)}
+@media (max-width:900px){.kpis{grid-template-columns:repeat(3,1fr)}}
+@media (max-width:520px){.kpis{grid-template-columns:repeat(2,1fr)}}
+.cols{display:grid;gap:16px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+@media (max-width:860px){.cols{grid-template-columns:minmax(0,1fr)}}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:5px 6px;border-top:1px solid var(--line);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+th{font-size:12px;color:var(--muted);font-weight:600;border-top:0}
+th.l,td.l{text-align:left}
+td.wrap{white-space:normal}
+.scroll{overflow-x:auto;max-height:300px;overflow-y:auto}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--soft);color:var(--ink)}
+.chip b{font-variant-numeric:tabular-nums}
+.chartbox{position:relative}
+svg.plot{display:block;width:100%;height:auto}
+.tip{position:absolute;pointer-events:none;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:6px 9px;font-size:12px;box-shadow:0 4px 14px rgba(0,0,0,.14);white-space:nowrap;z-index:2}
+.warnlist{font-size:13px;margin:0;padding-left:18px}.warnlist li{margin:2px 0}
+.fine{font-size:13px;color:var(--muted)}
+.fine ul{margin:6px 0;padding-left:18px}
+footer{margin-top:24px;font-size:13px;color:var(--muted);display:flex;gap:16px;flex-wrap:wrap}
+footer a{color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Three paper bots <span class="tag">paper only</span></h1>
+  <nav><a href="./">&larr; Bot</a><a href="strategies.html">Results</a><span id="whoEmail"></span><span id="updated" class="small"></span></nav>
+</header>
+
+<section id="signedOut" class="card hidden" style="margin-top:12px">
+  <h2>Sign in first</h2>
+  <p class="muted" style="margin:6px 0 12px">This page uses your bot login. Sign in on the bot page, then come back.</p>
+  <a class="btnlink" href="./">Go to sign in</a>
+</section>
+<section id="denied" class="card hidden"><h2>Not available</h2><p class="muted">These paper bots are visible to the owner account only.</p></section>
+
+<section id="app" class="hidden">
+  <p class="lede">Three separate bots on the same live Kalshi data, each with its own $1,000 paper account. Orders are simulated: nothing is sent to Kalshi and no real money can be used from here.</p>
+
+  <div class="card" id="global"></div>
+  <div id="bots"></div>
+  <div class="card" id="compare"></div>
+  <div class="card" id="backtest">
+    <h2>Historical backtests <span class="tag">simulated</span></h2>
+    <p class="small muted" style="margin:4px 0 8px">The bot code, tested on past data before paper trading. Out-of-sample = parameter choices made only on earlier data. Not a forecast.</p>
+    <div class="scroll"><table>
+      <thead><tr><th class="l">Bot</th><th class="l">Data</th><th>Trades</th><th>Wins / losses</th><th>Net P&amp;L</th><th>Per trade</th><th>Max drawdown</th><th>Profit factor</th></tr></thead>
+      <tbody>
+        <tr><td class="l">Market making, pessimistic fills</td><td class="l">9 coins, Sep 22 - Nov 21</td><td>61</td><td>29 / 32</td><td class="neg">-$30.80</td><td class="neg">-$0.50</td><td>$36.50</td><td>0.80</td></tr>
+        <tr><td class="l">Market making, 500 ahead in queue</td><td class="l">same</td><td>94</td><td>41 / 53</td><td class="neg">-$45.08</td><td class="neg">-$0.48</td><td>$56.38</td><td>0.80</td></tr>
+        <tr><td class="l">Market making, first in queue (impossible)</td><td class="l">same</td><td>573</td><td>300 / 264</td><td class="pos">+$41.61</td><td class="pos">+$0.07</td><td>$123.76</td><td>1.04</td></tr>
+        <tr><td class="l">Last 30 seconds</td><td class="l">BTC + ETH, Nov 20-21</td><td>29</td><td>4 / 25</td><td class="neg">-$8.36</td><td class="neg">-$0.29</td><td>$8.49</td><td>0.72</td></tr>
+        <tr><td class="l">Order flow</td><td class="l">8 coins + BTC, Oct 13 - Nov 21</td><td>1,695</td><td>622 / 1,073</td><td class="neg">-$867.77</td><td class="neg">-$0.51</td><td>$897.91</td><td>0.77</td></tr>
+      </tbody>
+    </table></div>
+    <p class="small muted" style="margin:8px 0 0">Each trade is 10 contracts, after Kalshi fees. None of the three showed a reliable edge. Full method and every number: three-bots branch, research/bots/results.</p>
+  </div>
+
+  <div class="fine">
+    <b>How this works</b>
+    <ul>
+      <li>Switches turn a bot on or off. The global stop blocks every new order from every bot until resumed. Risk limits can't be changed from this page.</li>
+      <li>The risk engine runs inside the database and checks every order (size, position, market and total exposure, open markets, daily loss, drawdown, cash). A bot can't skip it or change it.</li>
+      <li>Paper fills: resting orders wait in line behind the size shown on the real order book and fill only when real trades reach them. Market orders take the next real order-book snapshot. Kalshi's fees are charged.</li>
+    </ul>
+  </div>
+</section>
+<footer><a href="./">Bot</a><a href="strategies.html">Results</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></footer>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+const SB_URL = "https://nyomnongkxpoqyqgztwk.supabase.co";
+const SB_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im55b21ub25na3hwb3F5cWd6dHdrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMyOTUyNjAsImV4cCI6MjEwODg3MTI2MH0.RrfQ1bv1eevgj1drCPfmPbPh5OmPVyVhGdq6VPLxQjM";
+const sb = supabase.createClient(SB_URL, SB_KEY);
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const n = (x) => x === null || x === undefined ? null : Number(x);
+const money = (x, sign = false) => x === null || x === undefined || isNaN(x) ? "—" : (sign && x > 0 ? "+" : x < 0 ? "-" : "") + "$" + Math.abs(x).toFixed(2);
+const cls = (x) => x > 0.004 ? "pos" : x < -0.004 ? "neg" : "";
+const pct = (x) => x === null || x === undefined || isNaN(x) ? "—" : (100 * x).toFixed(1) + "%";
+const ago = (t) => { if (!t) return "never"; const s = (Date.now() - new Date(t).getTime()) / 1000; return s < 90 ? Math.round(s) + " s ago" : s < 5400 ? Math.round(s / 60) + " min ago" : Math.round(s / 3600) + " h ago"; };
+const hhmm = (t) => t ? new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" }) : "";
+const short = (tk) => esc(String(tk).replace(/^KX/, "").replace(/15M-\d{2}[A-Z]{3}\d{2}/, " "));
+const NAMES = { mm: "MARKET-MAKING BOT", l30: "LAST-30-SECONDS BOT", flow: "ORDER-FLOW BOT" };
+const ABOUT = {
+  mm: "Rests a YES bid and a NO bid at the inside of the book and earns the spread when both fill. Stands aside on stale data, low liquidity, high volatility, fast moves, one-sided flow, extreme prices, or too much inventory.",
+  l30: "In a market's last 30 seconds, estimates the chance YES settles from the settlement rule (60-second average vs the strike), a measured price proxy and volatility; trades only when the price beats that after fees. Refuses markets whose official price feed it can't read.",
+  flow: "Reads every public trade: YES vs NO buying, bursts, big prints (counted as one trade, not as smart money), and whether flow agrees with price. Labels each market; trades only on strong pressure.",
+};
+let D = null;
+
+async function load() {
+  const { data, error } = await sb.rpc("bots_dashboard");
+  if (error) { if (/not allowed/.test(error.message)) { $("app").classList.add("hidden"); $("denied").classList.remove("hidden"); } else $("updated").textContent = "Error: " + error.message; return; }
+  D = data; $("updated").textContent = "Updated " + hhmm(data.now);
+  renderGlobal(); renderBots(); renderCompare();
+}
+
+async function control(action, bot) {
+  const msg = { enable: `Turn on the ${NAMES[bot].toLowerCase()} (paper)?`, disable: `Turn off the ${NAMES[bot].toLowerCase()}? Its resting paper orders will be cancelled.`,
+                clear_halt: "Clear this bot's drawdown halt so it can trade again (paper)?", stop_all: "Stop all three bots now? No new paper orders until you resume.",
+                resume_all: "Resume all bots (each still needs its own switch on)?" }[action];
+  if (!confirm(msg)) return;
+  const { error } = await sb.rpc("bots_control", { p_action: action, p_bot: bot ?? null });
+  if (error) alert(error.message); else load();
+}
+
+function renderGlobal() {
+  const g = D.global || {}, f = D.feed || {}, fd = f.data || {};
+  const feedAge = f.ts ? (Date.now() - new Date(f.ts).getTime()) / 1000 : 1e9;
+  const feedOk = feedAge < 150 && !(fd.errors || []).length;
+  $("global").innerHTML = `
+    <div class="top">
+      <div>
+        <h2>Shared data and safety</h2>
+        <div class="small muted" style="margin-top:4px">Real-money trading: <b>disabled</b> (these bots have no Kalshi key and no order connection).</div>
+      </div>
+      <div>${g.emergency_stop
+        ? `<span class="badge neg">Global stop ON</span> <button type="button" onclick="control('resume_all')">Resume</button>`
+        : `<span class="badge pos">Global stop off</span> <button type="button" class="danger" onclick="control('stop_all')">Stop all bots</button>`}</div>
+    </div>
+    <div class="chips" style="margin-top:10px">
+      <span class="chip">Live data: <b class="${feedOk ? "pos" : feedAge < 150 ? "amb" : "neg"}">${feedAge < 150 ? (feedOk ? "running" : "running with errors") : "stale"}</b>, ${ago(f.ts)}</span>
+      <span class="chip">Markets tracked: <b>${D.markets_tracked}</b></span>
+      <span class="chip">Daily loss limit, all bots: <b>${money(n(g.max_daily_loss_all_bots))}</b></span>
+      ${fd.cycles ? `<span class="chip">Last minute: <b>${fd.cycles}</b> updates, <b>${fd.books}</b> order books, <b>${fd.fills}</b> paper fills</span>` : ""}
+    </div>
+    ${(D.feed_warnings || []).length ? `<h3>Data warnings</h3><ul class="warnlist">${D.feed_warnings.slice(0, 3).map((w) => `<li><span class="muted">${hhmm(w.ts)}</span> ${esc(w.msg)}${w.data ? ` <span class="small muted">${esc(JSON.stringify(w.data).slice(0, 160))}</span>` : ""}</li>`).join("")}</ul>` : ""}`;
+}
+
+function botState(b) {
+  const stale = !b.last_run || (Date.now() - new Date(b.last_run).getTime()) > 150000;
+  if (D.global?.emergency_stop) return ["Stopped (global)", "neg"];
+  if (b.halted_reason) return ["Halted", "neg"];
+  if (stale) return ["Not running", "neg"];
+  if (!b.enabled) return ["Off (watching only)", "amb"];
+  return ["Running", "pos"];
+}
+
+function chart(series, id) {
+  if (!series.length) return `<div class="small muted">No settled paper trades yet.</div>`;
+  const W = 520, H = 150, P = { l: 46, r: 10, t: 10, b: 22 };
+  const pts = [[series[0][0] - 1, 0], ...series];
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(0, ...ys), y1 = Math.max(0, ...ys) || 1;
+  const X = (x) => P.l + (W - P.l - P.r) * (x1 === x0 ? 1 : (x - x0) / (x1 - x0)), Y = (y) => P.t + (H - P.t - P.b) * (1 - (y - y0) / (y1 - y0 || 1));
+  const d = pts.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("");
+  const ticks = [y0, (y0 + y1) / 2, y1];
+  return `<div class="chartbox" id="${id}" data-pts='${JSON.stringify(pts)}' data-geo='${JSON.stringify({ W, H, P, x0, x1, y0, y1 })}'>
+    <svg class="plot" viewBox="0 0 ${W} ${H}" role="img" aria-label="Cumulative paper P&L after each settled trade">
+      ${ticks.map((t) => `<line x1="${P.l}" x2="${W - P.r}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--grid)"/><text x="${P.l - 6}" y="${Y(t) + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${money(t)}</text>`).join("")}
+      <line x1="${P.l}" x2="${W - P.r}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--axis)"/>
+      <path d="${d}" fill="none" stroke="var(--accent)" stroke-width="2"/>
+      <circle class="dot" r="4" fill="var(--accent)" stroke="var(--surface)" stroke-width="2" style="display:none"/>
+      <rect x="${P.l}" y="${P.t}" width="${W - P.l - P.r}" height="${H - P.t - P.b}" fill="transparent"/>
+    </svg><div class="tip hidden"></div></div>`;
+}
+function wireChart(id) {
+  const box = document.getElementById(id); if (!box) return;
+  const pts = JSON.parse(box.dataset.pts), g = JSON.parse(box.dataset.geo), svg = box.querySelector("svg"), dot = box.querySelector(".dot"), tip = box.querySelector(".tip");
+  const X = (x) => g.P.l + (g.W - g.P.l - g.P.r) * (g.x1 === g.x0 ? 1 : (x - g.x0) / (g.x1 - g.x0)), Y = (y) => g.P.t + (g.H - g.P.t - g.P.b) * (1 - (y - g.y0) / (g.y1 - g.y0 || 1));
+  svg.addEventListener("mousemove", (e) => {
+    const r = svg.getBoundingClientRect(), mx = (e.clientX - r.left) / r.width * g.W;
+    let best = pts[0]; for (const p of pts) if (Math.abs(X(p[0]) - mx) < Math.abs(X(best[0]) - mx)) best = p;
+    dot.setAttribute("cx", X(best[0])); dot.setAttribute("cy", Y(best[1])); dot.style.display = "";
+    tip.innerHTML = `${new Date(best[0] * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}: <b>${money(best[1], true)}</b>`;
+    tip.classList.remove("hidden"); tip.style.left = Math.min(r.width - 150, X(best[0]) / g.W * r.width + 8) + "px"; tip.style.top = (Y(best[1]) / g.H * r.height - 34) + "px";
+  });
+  svg.addEventListener("mouseleave", () => { dot.style.display = "none"; tip.classList.add("hidden"); });
+}
+
+function renderBots() {
+  $("bots").innerHTML = (D.bots || []).map((b) => {
+    const [st, sc] = botState(b), a = b.account || {}, t = b.trades || {}, o = b.orders || {}, s = b.status || {};
+    const wr = t.count ? t.wins / t.count : null, ev = t.count ? n(t.ev) : null;
+    const labels = Object.entries(s.labels || {}).sort((x, y) => y[1] - x[1]);
+    return `<section class="card">
+      <div class="top">
+        <div><h2>${NAMES[b.id]}</h2><div class="small muted">${ABOUT[b.id]}</div></div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <span class="badge ${sc}">${st}</span>
+          ${b.halted_reason ? `<button type="button" class="ghost" onclick="control('clear_halt','${b.id}')">Clear halt</button>` : ""}
+          ${b.enabled ? `<button type="button" class="ghost" onclick="control('disable','${b.id}')">Turn off</button>` : `<button type="button" onclick="control('enable','${b.id}')">Turn on</button>`}
+        </div>
+      </div>
+      ${b.halted_reason ? `<p class="neg small">Halted: ${esc(b.halted_reason)}</p>` : ""}
+      <div class="kpis">
+        <div class="kpi"><div class="k">Paper balance</div><div class="v">${money(n(a.equity))}</div><div class="d">cash ${money(n(a.cash))}</div></div>
+        <div class="kpi"><div class="k">Today</div><div class="v ${cls(n(a.daily_pnl))}">${money(n(a.daily_pnl), true)}</div><div class="d">Pacific day</div></div>
+        <div class="kpi"><div class="k">Total P&amp;L</div><div class="v ${cls(n(a.total_pnl))}">${money(n(a.total_pnl), true)}</div><div class="d">fees ${money(n(a.fees))}</div></div>
+        <div class="kpi"><div class="k">Win rate</div><div class="v">${pct(wr)}</div><div class="d">${t.wins ?? 0} won / ${t.losses ?? 0} lost of ${t.count ?? 0}</div></div>
+        <div class="kpi"><div class="k">Per trade</div><div class="v ${cls(ev)}">${ev === null ? "—" : money(ev, true)}</div><div class="d">profit factor ${t.gross_loss > 0 ? (t.gross_win / t.gross_loss).toFixed(2) : "—"}</div></div>
+        <div class="kpi"><div class="k">Max drawdown</div><div class="v">${money(n(a.max_drawdown))}</div><div class="d">limit ${money(n(b.limits?.max_drawdown))}</div></div>
+      </div>
+      <div class="chips" style="margin:8px 0">
+        <span class="chip">Markets monitored: <b>${s.markets ?? 0}</b></span>
+        <span class="chip">Last run: <b>${ago(b.last_run)}</b></span>
+        <span class="chip">Orders: <b>${o.proposed ?? 0}</b> proposed · <b>${o.filled ?? 0}</b> filled · <b>${o.partial ?? 0}</b> partial · <b>${o.unfilled ?? 0}</b> unfilled · <b>${o.cancelled ?? 0}</b> cancelled · <b>${o.rejected ?? 0}</b> rejected by risk</span>
+        ${b.id === "mm" && o.markout_60s_per_contract !== null && o.markout_60s_per_contract !== undefined ? `<span class="chip">Price move 60 s after our fills: <b class="${cls(n(o.markout_60s_per_contract))}">${(100 * n(o.markout_60s_per_contract)).toFixed(2)}¢</b>/contract</span>` : ""}
+      </div>
+      <div class="chips">${labels.map(([k, v]) => `<span class="chip">${esc(k.replace(/_/g, " "))} <b>${v}</b></span>`).join("") || `<span class="small muted">No markets in view right now.</span>`}</div>
+      <div class="cols" style="margin-top:6px">
+        <div>
+          <h3>Current signals</h3>
+          ${(b.signals || []).length ? `<div class="scroll"><table><thead><tr><th class="l">Market</th><th class="l">Signal</th><th>Strength</th><th>Time</th></tr></thead><tbody>
+            ${b.signals.map((x) => `<tr><td class="l">${short(x.ticker)}</td><td class="l">${esc(x.label.replace(/_/g, " "))}${x.direction ? ` (${x.direction.toUpperCase()})` : ""}</td><td>${x.strength === null || x.strength === undefined ? "" : Number(x.strength).toFixed(2)}</td><td>${hhmm(x.ts)}</td></tr>`).join("")}
+          </tbody></table></div>` : `<div class="small muted">${b.enabled ? "No signals in the last 3 minutes." : "Signals are recorded while the bot is on."}</div>`}
+          <h3>Open positions</h3>
+          ${(b.positions || []).length ? `<table><thead><tr><th class="l">Market</th><th>Contracts</th><th>Cost</th><th>Value at mid</th></tr></thead><tbody>
+            ${b.positions.map((p) => { const v = p.mid === null ? null : (p.net > 0 ? p.net * p.mid : -p.net * (1 - p.mid)); return `<tr><td class="l">${short(p.ticker)}</td><td>${Math.abs(p.net)} ${p.net > 0 ? "YES" : "NO"}</td><td>${money(n(p.cost))}</td><td>${money(v)}</td></tr>`; }).join("")}
+          </tbody></table>` : `<div class="small muted">None.</div>`}
+          <h3>Cumulative P&amp;L</h3>${chart(b.pnl_series || [], "ch_" + b.id)}
+        </div>
+        <div>
+          <h3>Recent activity</h3>
+          ${(b.recent_orders || []).length ? `<div class="scroll"><table><thead><tr><th class="l">Time</th><th class="l">Market</th><th class="l">Order</th><th>Filled</th><th class="l">Status</th></tr></thead><tbody>
+            ${b.recent_orders.map((x) => `<tr title="${esc(x.risk_note && x.risk_note !== "accepted" ? x.risk_note : x.reason || "")}"><td class="l">${hhmm(x.created_at)}</td><td class="l">${short(x.ticker)}</td><td class="l">${x.kind === "maker" ? "bid" : "buy"} ${x.count} ${x.side.toUpperCase()} @ ${Number(x.price).toFixed(3)}</td><td>${x.filled}</td><td class="l ${x.status === "rejected" ? "neg" : ""}">${esc(x.status)}${x.status === "rejected" && x.risk_note ? `: ${esc(x.risk_note)}` : ""}</td></tr>`).join("")}
+          </tbody></table></div>` : `<div class="small muted">No paper orders yet.</div>`}
+          <h3>Settled trades</h3>
+          ${(b.recent_trades || []).length ? `<div class="scroll"><table><thead><tr><th class="l">Settled</th><th class="l">Market</th><th>Contracts</th><th class="l">Result</th><th>P&amp;L</th></tr></thead><tbody>
+            ${b.recent_trades.map((x) => `<tr><td class="l">${hhmm(x.settled_at)}</td><td class="l">${short(x.ticker)}</td><td>${x.contracts}</td><td class="l">${esc((x.result || "").toUpperCase())}</td><td class="${cls(n(x.pnl))}">${money(n(x.pnl), true)}</td></tr>`).join("")}
+          </tbody></table></div>` : `<div class="small muted">None yet.</div>`}
+          <h3>Errors and warnings</h3>
+          ${b.last_error ? `<p class="small neg" style="margin:0 0 6px">Last error ${ago(b.last_error_at)}: ${esc(b.last_error)}</p>` : ""}
+          ${(b.warnings || []).length ? `<ul class="warnlist">${b.warnings.map((w) => `<li><span class="muted">${hhmm(w.ts)}</span> ${esc(w.msg)}</li>`).join("")}</ul>` : `<div class="small muted">None.</div>`}
+        </div>
+      </div>
+    </section>`;
+  }).join("");
+  for (const b of D.bots || []) wireChart("ch_" + b.id);
+}
+
+function renderCompare() {
+  const B = D.bots || [], c = D.compare || {}, v = c.verdicts_24h || {};
+  const row = (label, f) => `<tr><td class="l">${label}</td>${B.map((b) => `<td>${f(b)}</td>`).join("")}</tr>`;
+  $("compare").innerHTML = `
+    <h2>Comparing the three bots</h2>
+    <p class="small muted" style="margin:4px 0 10px">Same live markets, separate accounts, nothing combined. The comparison engine only records when the bots agree or disagree about a market's direction; it never makes a bot trade.</p>
+    <div class="scroll"><table>
+      <thead><tr><th class="l"></th>${B.map((b) => `<th>${NAMES[b.id].replace(" BOT", "").toLowerCase().replace(/^./, (x) => x.toUpperCase())}</th>`).join("")}</tr></thead>
+      <tbody>
+        ${row("Status", (b) => botState(b)[0])}
+        ${row("Paper balance", (b) => money(n(b.account?.equity)))}
+        ${row("Total P&amp;L", (b) => `<span class="${cls(n(b.account?.total_pnl))}">${money(n(b.account?.total_pnl), true)}</span>`)}
+        ${row("Settled trades", (b) => b.trades?.count ?? 0)}
+        ${row("Win rate", (b) => pct(b.trades?.count ? b.trades.wins / b.trades.count : null))}
+        ${row("Per trade", (b) => b.trades?.count ? money(n(b.trades.ev), true) : "—")}
+        ${row("Max drawdown", (b) => money(n(b.account?.max_drawdown)))}
+        ${row("Fees paid", (b) => money(n(b.account?.fees)))}
+        ${row("Orders rejected by risk", (b) => b.orders?.rejected ?? 0)}
+      </tbody></table></div>
+    <h3>Agreement in the last 24 hours</h3>
+    <div class="chips">${["agree_yes", "agree_no", "disagree", "single"].map((k) => `<span class="chip">${k.replace("_", " ")}: <b>${v[k] || 0}</b></span>`).join("")}</div>
+    <h3>Latest comparisons</h3>
+    ${(c.recent || []).length ? `<div class="scroll"><table><thead><tr><th class="l">Time</th><th class="l">Market</th><th class="l">Market making</th><th class="l">Last 30 s</th><th class="l">Order flow</th><th class="l">Verdict</th></tr></thead><tbody>
+      ${c.recent.map((x) => `<tr><td class="l">${hhmm(x.ts)}</td><td class="l">${short(x.ticker)}</td><td class="l">${esc((x.mm || "").replace(/_/g, " "))}</td><td class="l">${esc((x.l30 || "").replace(/_/g, " "))}</td><td class="l">${esc((x.flow || "").replace(/_/g, " "))}</td><td class="l"><b>${esc(x.verdict.replace("_", " "))}</b></td></tr>`).join("")}
+    </tbody></table></div>` : `<div class="small muted">Nothing yet: a row appears when at least one bot has a directional view on a market.</div>`}`;
+}
+
+let timer = null;
+function show(session) {
+  $("signedOut").classList.toggle("hidden", !!session); $("app").classList.toggle("hidden", !session); $("denied").classList.add("hidden");
+  $("whoEmail").textContent = session ? session.user.email : "";
+  clearInterval(timer);
+  if (session) { load(); timer = setInterval(load, 15000); }
+}
+sb.auth.onAuthStateChange((_e, s) => show(s));
+</script>
+</body>
+</html>
