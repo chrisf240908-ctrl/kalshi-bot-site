@@ -82,6 +82,7 @@ footer a{color:var(--muted)}
   <div class="card" id="global"></div>
   <div id="bots"></div>
   <div class="card" id="compare"></div>
+  <div class="card" id="lip"></div>
   <div class="card" id="backtest">
     <h2>Historical backtests <span class="tag">simulated</span></h2>
     <p class="small muted" style="margin:4px 0 8px">The bot code, tested on past data before paper trading. Out-of-sample = parameter choices made only on earlier data. Not a forecast.</p>
@@ -137,6 +138,39 @@ async function load() {
   if (error) { if (/not allowed/.test(error.message)) { $("app").classList.add("hidden"); $("denied").classList.remove("hidden"); } else $("updated").textContent = "Error: " + error.message; return; }
   D = data; $("updated").textContent = "Updated " + hhmm(data.now);
   renderGlobal(); renderBots(); renderCompare();
+  const l = await sb.rpc("lip_dashboard");
+  if (!l.error) renderLip(l.data || {}); else $("lip").innerHTML = `<h2>Liquidity-rewards test</h2><div class="small muted">${esc(l.error.message)}</div>`;
+}
+
+const POLICY = { both: "Both sides (100 each)", cheap: "Cheaper side only (100)" };
+function renderLip(L) {
+  const P = L.policies || [], M = L.markets || [], F = L.fills || [], s = L.status || {};
+  const age = s.ts ? (Date.now() - new Date(s.ts).getTime()) / 1000 : 1e9;
+  $("lip").innerHTML = `
+    <h2>Liquidity-rewards test <span class="tag">paper</span></h2>
+    <p class="small muted" style="margin:4px 0 10px">Kalshi pays a daily reward to resting orders near the top of the book in selected markets, even if they never fill. This test keeps imaginary
+      orders at the scoring price in the ${M.length} best-paying markets, scores them the way Kalshi publishes, and charges every fill the real trades would have given them.
+      Nothing is sent to Kalshi. Status: ${age < 150 ? "running" : "<b>not running</b>"} (${ago(s.ts)})${(s.errors || []).length ? ", " + esc(s.errors.length) + " errors last minute" : ""}.</p>
+    ${P.length ? `<div class="scroll"><table>
+      <thead><tr><th class="l">Policy</th><th>Rewards earned</th><th>Fill P&amp;L (realized + open)</th><th>Net</th><th>Money tied up (avg)</th><th>Time scoring</th><th>Contracts filled</th><th>Open positions</th></tr></thead>
+      <tbody>${P.map((p) => `<tr><td class="l">${esc(POLICY[p.policy] || p.policy)}</td>
+        <td class="pos">${money(n(p.reward))}</td>
+        <td class="${cls(n(p.realized) + n(p.unrealized))}">${money(n(p.realized) + n(p.unrealized), true)}</td>
+        <td class="${cls(n(p.net))}"><b>${money(n(p.net), true)}</b></td>
+        <td>${money(n(p.avg_capital))}</td><td>${p.qualified_pct ?? "—"}%</td><td>${p.contracts_filled}</td><td>${p.open_positions}</td></tr>`).join("")}</tbody></table></div>`
+      : `<div class="small muted">Starting: the first numbers appear after a few minutes.</div>`}
+    <h3>Markets</h3>
+    <div class="scroll"><table><thead><tr><th class="l">Market</th><th>Pool / day</th><th>Mid</th><th>Our share (both)</th><th>Earned (both)</th><th>Earned (cheap)</th></tr></thead><tbody>
+      ${M.slice(0, 30).map((m) => `<tr><td class="l" title="${esc(m.ticker)}">${esc(m.title || m.ticker)}</td><td>${money(n(m.usd_per_day))}</td>
+        <td>${m.mid === null ? "—" : Math.round(100 * n(m.mid)) + "c"}</td><td>${pct(n(m.by_policy?.both?.share))}</td>
+        <td>${money(n(m.by_policy?.both?.reward))}</td><td>${money(n(m.by_policy?.cheap?.reward))}</td></tr>`).join("")}
+    </tbody></table></div>
+    <h3>Latest fills</h3>
+    ${F.length ? `<div class="scroll"><table><thead><tr><th class="l">Time</th><th class="l">Policy</th><th class="l">Market</th><th>Bought</th><th>Price</th><th>Contracts</th><th>YES mid 60 s later</th></tr></thead><tbody>
+      ${F.map((f) => `<tr><td class="l">${hhmm(f.ts)}</td><td class="l">${esc(f.policy)}</td><td class="l">${esc(f.ticker)}</td><td>${esc(f.side.toUpperCase())}</td><td>${Math.round(100 * n(f.price))}c</td><td>${f.count}</td>
+        <td>${f.mid_after_60 === null ? "—" : Math.round(100 * n(f.mid_after_60)) + "c"}</td></tr>`).join("")}</tbody></table></div>`
+      : `<div class="small muted">No fills yet. A fill means a real trade reached our imaginary order's place in line.</div>`}
+    <p class="small muted" style="margin:8px 0 0">Rewards are an estimate: our orders don't exist, so other traders couldn't react to them, and Kalshi may change or end the programs. Earning them for real would need real money, a U.S. Kalshi account and your explicit go-ahead.</p>`;
 }
 
 async function control(action, bot) {
