@@ -65,7 +65,7 @@ footer a{color:var(--muted)}
 <body>
 <main>
 <header>
-  <h1>Three paper bots <span class="tag">paper only</span></h1>
+  <h1>Three paper bots <span class="tag">paper</span></h1>
   <nav><a href="./">&larr; Bot</a><a href="strategies.html">Results</a><span id="whoEmail"></span><span id="updated" class="small"></span></nav>
 </header>
 
@@ -77,12 +77,13 @@ footer a{color:var(--muted)}
 <section id="denied" class="card hidden"><h2>Not available</h2><p class="muted">These paper bots are visible to the owner account only.</p></section>
 
 <section id="app" class="hidden">
-  <p class="lede">Three separate bots on the same live Kalshi data, each with its own $1,000 paper account. Orders are simulated: nothing is sent to Kalshi and no real money can be used from here.</p>
+  <p class="lede">Three separate bots on the same live Kalshi data, each with its own $1,000 paper account. Their orders are simulated: nothing they do is sent to Kalshi. The one exception on this page is the <b>real-money rewards bot</b> further down, which stays off unless you switch it on.</p>
 
   <div class="card" id="global"></div>
   <div id="bots"></div>
   <div class="card" id="compare"></div>
   <div class="card" id="lip"></div>
+  <div class="card" id="live" style="border-color:var(--warn)"></div>
   <div class="card" id="backtest">
     <h2>Historical backtests <span class="tag">simulated</span></h2>
     <p class="small muted" style="margin:4px 0 8px">The bot code, tested on past data before paper trading. Out-of-sample = parameter choices made only on earlier data. Not a forecast.</p>
@@ -140,6 +141,104 @@ async function load() {
   renderGlobal(); renderBots(); renderCompare();
   const l = await sb.rpc("lip_dashboard");
   if (!l.error) renderLip(l.data || {}); else $("lip").innerHTML = `<h2>Liquidity-rewards test</h2><div class="small muted">${esc(l.error.message)}</div>`;
+  const lv = await sb.rpc("lip_live_dashboard");
+  if (!lv.error) renderLive(lv.data || {}); else $("live").innerHTML = `<h2>Rewards bot: real money</h2><div class="small muted">${esc(lv.error.message)}</div>`;
+}
+
+// ---------------------------------------------------------------- real-money rewards bot
+function renderLive(L) {
+  const S = L.settings || {}, st = L.status || {}, d = st.data || {}, bal = L.balance || {};
+  const age = st.ts ? (Date.now() - new Date(st.ts).getTime()) / 1000 : 1e9;
+  const pnl = n(L.pnl) ?? 0, inUse = n(L.money_in_use) ?? 0, maxMoney = n(S.max_money), maxLoss = n(S.max_loss);
+  const on = !!S.enabled && !S.halted_reason;
+  const [label, c] = S.halted_reason ? ["Stopped by the risk engine", "neg"] : age > 150 ? ["Not running", "neg"] : on ? ["ON: trading real money", "amb"] : ["Off", "muted"];
+  const testPending = S.test_requested_at && (Date.now() - new Date(S.test_requested_at).getTime()) < 300000;
+  const T = S.test_result;
+  const O = L.orders || [], P = (L.positions || []).filter((p) => !p.settled || n(p.realized)), F = L.fills || [], G = L.log || [];
+  const kpi = (k, v, dd = "", cl = "") => `<div class="kpi"><div class="k">${k}</div><div class="v ${cl}">${v}</div><div class="d">${dd}</div></div>`;
+  const holding = (x) => { const v = n(x); return !v ? "none" : (v > 0 ? `${v} YES` : `${-v} NO`); };
+  $("live").innerHTML = `
+    <div class="top">
+      <div>
+        <h2>Rewards bot: real money <span class="tag" style="color:var(--warn)">REAL MONEY</span></h2>
+        <div class="small muted" style="margin-top:4px">The "both sides" strategy from the paper test above, with real orders on your Kalshi account. Small and capped.</div>
+      </div>
+      <div><span class="badge ${c}">${label}</span></div>
+    </div>
+    ${S.halted_reason ? `<p class="small neg" style="margin:8px 0 0"><b>Stopped:</b> ${esc(S.halted_reason)} (${ago(S.halted_at)}). It stays off until you reset the stop and turn it on again.</p>` : ""}
+    <div class="kpis">
+      ${kpi("Kalshi cash", bal.balance == null ? "—" : money(n(bal.balance)), bal.at ? "checked " + ago(bal.at) : "not checked yet")}
+      ${kpi("Money in use", money(inUse), "limit " + money(maxMoney))}
+      ${kpi("P&amp;L from fills", money(pnl, true), "held contracts at best bid", cls(pnl))}
+      ${kpi("Rewards (estimate)", money(n(L.rewards_est)), "Kalshi pays daily", n(L.rewards_est) > 0.004 ? "pos" : "")}
+      ${kpi("Loss stop", money(Math.max(0, maxLoss + Math.min(0, pnl))) + " left", "stops at -" + money(maxLoss))}
+      ${kpi("Last run", age > 1e8 ? "never" : ago(st.ts), on ? `${d.placed ?? 0} placed, ${d.cancelled ?? 0} cancelled` : "no orders while off", age > 150 ? "neg" : "")}
+    </div>
+    <div class="chips" style="margin:8px 0 12px">
+      <span class="chip">Up to <b>${S.max_markets}</b> markets</span><span class="chip"><b>${S.size}</b> contracts a side</span>
+      <span class="chip">Prices <b>2-95c</b></span><span class="chip">Never the main bot's 15-minute markets</span><span class="chip">Only its own orders</span>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      ${S.halted_reason ? `<button type="button" class="ghost" onclick="liveControl('reset')">Reset the stop</button>`
+        : on ? `<button type="button" class="danger" onclick="liveControl('off')">Turn off</button>`
+        : `<button type="button" onclick="liveControl('on')">Turn on (real money)...</button>`}
+      <button type="button" class="ghost" onclick="liveControl('test')" ${testPending ? "disabled" : ""}>${testPending ? "Test running..." : "Test order (2 cents max)"}</button>
+    </div>
+    <h3>Test order</h3>
+    ${testPending ? `<div class="small amb">Requested ${ago(S.test_requested_at)}. It runs within a minute; this page refreshes by itself.</div>`
+      : T ? `<div class="small"><b class="${T.ok ? "pos" : "neg"}">${T.ok ? "Passed" : "Failed"}</b> <span class="muted">${hhmm(T.at)}</span>
+          ${T.market ? ` · ${esc(T.market)}` : ""}${T.exchange_index != null ? ` · exchange index ${esc(T.exchange_index)}` : ""}${T.cash_on_shard != null ? ` · cash there ${money(n(T.cash_on_shard))}` : ""}${T.cash_total != null ? ` · total cash ${money(n(T.cash_total))}` : ""}
+          ${(T.legs || []).map((g) => `<br>${esc(String(g.side).toUpperCase())} 1c bid: ${g.seen_on_kalshi ? `Kalshi showed it ${esc(g.seen_on_kalshi.status)}` : "not placed"}${g.after_cancel ? `, then ${esc(g.after_cancel.status)}` : ""}${g.ok ? ' <span class="pos">ok</span>' : ""}`).join("")}
+          ${T.error ? `<br><span class="neg">${esc(T.error)}</span>` : ""}</div>`
+      : `<div class="small muted">Not run yet. It places a 1-contract YES bid and a 1-contract NO bid at 1 cent (they can't fill), checks Kalshi has them, then cancels both.</div>`}
+    ${(d.errors || []).length ? `<h3>Errors in the last run</h3><ul class="warnlist">${d.errors.slice(0, 4).map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : ""}
+    <div class="cols" style="margin-top:4px">
+      <div>
+        <h3>Orders (open and last 24 h)</h3>
+        ${O.length ? `<div class="scroll"><table><thead><tr><th class="l">Time</th><th class="l">Market</th><th>Side</th><th>Price</th><th>Filled</th><th class="l">Status</th></tr></thead><tbody>
+          ${O.map((o) => `<tr><td class="l">${hhmm(o.created_at)}</td><td class="l" title="${esc(o.note || "")}">${esc(o.ticker)}${o.purpose === "test" ? ' <span class="tag">test</span>' : ""}</td><td>${esc(o.side.toUpperCase())}</td><td>${Math.round(1000 * n(o.price)) / 10}c</td><td>${n(o.filled)}/${o.count}</td><td class="l">${esc(o.status)}</td></tr>`).join("")}
+        </tbody></table></div>` : `<div class="small muted">None.</div>`}
+        <h3>Positions</h3>
+        ${P.length ? `<div class="scroll"><table><thead><tr><th class="l">Market</th><th>Holding</th><th>Cost</th><th>Realized</th><th class="l">Result</th></tr></thead><tbody>
+          ${P.map((p) => `<tr><td class="l">${esc(p.ticker)}</td><td>${holding(p.net)}</td><td>${money(n(p.cost))}</td><td class="${cls(n(p.realized))}">${money(n(p.realized), true)}</td><td class="l">${p.settled ? "settled " + esc(String(p.result || "").toUpperCase()) : "open"}</td></tr>`).join("")}
+        </tbody></table></div>` : `<div class="small muted">None.</div>`}
+      </div>
+      <div>
+        <h3>Fills</h3>
+        ${F.length ? `<div class="scroll"><table><thead><tr><th class="l">Time</th><th class="l">Market</th><th>Bought</th><th>Price</th><th>Contracts</th><th>Fee</th></tr></thead><tbody>
+          ${F.map((f) => `<tr><td class="l">${hhmm(f.ts)}</td><td class="l">${esc(f.ticker)}</td><td>${esc(f.side.toUpperCase())}</td><td>${Math.round(1000 * n(f.price)) / 10}c</td><td>${n(f.count)}</td><td>${money(n(f.fee))}</td></tr>`).join("")}
+        </tbody></table></div>` : `<div class="small muted">None.</div>`}
+        <h3>Activity</h3>
+        ${G.length ? `<ul class="warnlist">${G.map((g) => `<li><span class="muted">${hhmm(g.ts)}</span> ${esc(g.msg)}</li>`).join("")}</ul>` : `<div class="small muted">Nothing yet.</div>`}
+      </div>
+    </div>
+    <div class="fine" style="margin-top:10px">
+      <ul>
+        <li>What it does: keeps a YES bid and a NO bid at the price Kalshi's liquidity-rewards program scores, in up to ${S.max_markets} reward markets, ${S.size} contracts each. Kalshi pays rewards into your account each day for qualifying resting orders, even if they never fill.</li>
+        <li>The risk: when an order fills you own those contracts until the market settles, and they can lose. Rewards are only an estimate here and aren't counted toward the loss stop.</li>
+        <li>Limits are enforced inside the database before every order and can't be changed from this page: ${money(maxMoney)} most in use, stops itself at a ${money(maxLoss)} loss, ${S.max_markets} markets, ${S.size} contracts a side.</li>
+        <li>It uses the Kalshi key saved on your bot page and only touches orders it created. Your main bot is not affected.</li>
+        <li>Kalshi keeps cash per "exchange index". The test order shows which one the reward markets use and how much cash is there; move cash at kalshi.com/account/exchange-indexes if needed.</li>
+        <li>Turning it off cancels its resting orders within a minute. Contracts it already holds stay until their markets settle, or until you sell them on Kalshi.</li>
+      </ul>
+    </div>`;
+}
+
+async function liveControl(action) {
+  let confirmText = null;
+  if (action === "on") {
+    const t = prompt("This turns on REAL-MONEY trading on your Kalshi account.\n\nLimits: $50 most in use, stops itself at a $50 loss, 3 markets, 10 contracts a side.\n\nType REAL MONEY to confirm.");
+    if (t === null) return;
+    confirmText = t.trim();
+  } else if (action === "off") {
+    if (!confirm("Turn off the real-money rewards bot? Its resting orders are cancelled within a minute. Contracts it already holds stay until their markets settle.")) return;
+  } else if (action === "test") {
+    if (!confirm("Run a real test on your Kalshi account: a 1-contract YES bid and a 1-contract NO bid at 1 cent in one reward market, then cancel both. They are priced so they can't fill; the most it could ever cost is 2 cents. It runs within a minute.")) return;
+  } else if (action === "reset") {
+    if (!confirm("Clear the risk-engine stop? The bot stays off until you turn it on again.")) return;
+  }
+  const { error } = await sb.rpc("lip_live_control", { p_action: action, p_confirm: confirmText });
+  if (error) alert(error.message); else load();
 }
 
 const POLICY = { both: "Both sides (100 each)", cheap: "Cheaper side only (100)" };
@@ -190,7 +289,7 @@ function renderGlobal() {
     <div class="top">
       <div>
         <h2>Shared data and safety</h2>
-        <div class="small muted" style="margin-top:4px">Real-money trading: <b>disabled</b> (these bots have no Kalshi key and no order connection).</div>
+        <div class="small muted" style="margin-top:4px">These three paper bots have no Kalshi key and no order connection. The real-money rewards bot further down is separate and has its own switch.</div>
       </div>
       <div>${g.emergency_stop
         ? `<span class="badge neg">Global stop ON</span> <button type="button" onclick="control('resume_all')">Resume</button>`
